@@ -1,0 +1,17 @@
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid #e9d4a8;
+  border-radius: var(--radius);
+  background: var(--sand);
+  color: var(--amber);
+}
+
+.empty {
+  padding: 34px 16px;
+  text-align: center;
+  color: var(--muted);
+}

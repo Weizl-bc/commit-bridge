@@ -1,0 +1,30 @@
+.check-target {
+  display: grid;
+  width: 32px;
+  min-height: 28px;
+  place-items: center;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.field {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.form-message {
+  padding: 8px 10px;
+  border: 1px solid #edc3c9;
+  border-radius: var(--radius);
+  background: var(--rose);
+  color: var(--red);
+  font-size: 13px;
+}
+.required-mark {
+  color: var(--red);
+}
+.field input[aria-invalid="true"] {
+  border-color: var(--red);
+}

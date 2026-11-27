@@ -1,0 +1,28 @@
+.directory-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  small {
+    color: var(--muted);
+  }
+}
+.directory-control {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  input {
+    min-width: 0;
+    flex: 1;
+  }
+  .btn {
+    flex: none;
+  }
+}
+@media (max-width: 440px) {
+  .directory-control {
+    flex-wrap: wrap;
+    input {
+      flex-basis: 100%;
+    }
+  }
+}

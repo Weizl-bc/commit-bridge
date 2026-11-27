@@ -1,0 +1,13 @@
+.data-table {
+  table-layout: auto;
+  th {
+    white-space: nowrap;
+    min-height: 44px;
+    padding-block: 12px;
+    font-size: 13px;
+  }
+  td:empty::after {
+    content: "暂无";
+    color: var(--muted);
+  }
+}

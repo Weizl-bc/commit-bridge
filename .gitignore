@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+dist/
+.data/
+.env*
+!.env.example
+*.db
+*.db-*
+*.bundle
+*.zip
+*.log
+*.pid
+output/
