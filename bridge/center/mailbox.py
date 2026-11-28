@@ -37,7 +37,10 @@ class Mailbox:
             identifier(ready.parent.name)
             try:
                 marker = json.loads(ready.read_text(encoding="utf-8"))
-                result.append({"id": ready.parent.name, "revision": marker.get("revision", 0)})
+                entry = {"id": ready.parent.name, "revision": marker.get("revision", 0)}
+                if "relayDevice" in marker:
+                    entry["relayDevice"] = marker["relayDevice"]
+                result.append(entry)
             except (OSError, ValueError):
                 continue
         return result

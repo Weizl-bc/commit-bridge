@@ -47,7 +47,22 @@ class Catalog:
         return document
 
     def binding(self, key, role=None):
-        return self.store.get("center-binding:" + (role or self.center.role), key)
+        return self.store.get(self.binding_kind(role), key)
+
+    def binding_kind(self, role=None):
+        if self.center.portal_channel:
+            return "center-binding:device"
+        return "center-binding:" + (role or self.center.role)
+
+    def migrate_portal_bindings(self):
+        if self.store.get("center-private", "portal-bindings-migrated"):
+            return
+        bindings = []
+        for project in self.all():
+            binding = self.binding(project["id"])
+            if binding:
+                bindings.append(("center-binding:device", project["id"], binding))
+        self.store.put_many(bindings + [("center-private", "portal-bindings-migrated", True)])
 
     def next_revision(self, previous):
         return [int(previous.get("revision", [0])[0]) + 1, self.center.device()["id"]]
@@ -86,7 +101,7 @@ class Catalog:
         if self.center.jobs.running(key):
             raise ValueError("任务正在执行，请等待本次操作结束后再修改路径")
         repository(path, document["remote"], self.center.role == "A")
-        self.store.put("center-binding:" + self.center.role, key, {"path": str(Path(path).resolve())})
+        self.store.put(self.binding_kind(), key, {"path": str(Path(path).resolve())})
         self.center.inspect_local(force=True)
         return self.binding(key)
 
@@ -98,7 +113,7 @@ class Catalog:
             raise ValueError("请先完成或取消当前项目的任务")
         document.update(deleted=True, revision=self.next_revision(document), updated=time.time())
         self.store.put("center-project", key, document)
-        self.store.delete("center-binding:" + self.center.role, key)
+        self.store.delete(self.binding_kind(), key)
 
     def sync(self, mailbox):
         for document in mailbox.records("projects"):
@@ -124,5 +139,8 @@ class Catalog:
                     self.store.put("center-project", key, {"id": key, "name": repo["alias"], "remote": remote,
                         "key": repo["key"], "branch": repo["update"], "description": "", "deleted": False,
                         "revision": [1, self.center.device()["id"]], "updated": time.time()})
-                self.store.put("center-binding:" + role, key, {"path": repo["path"]})
+                binding = {"path": repo["path"]}
+                self.store.put("center-binding:" + role, key, binding)
+                if self.center.portal_channel and not self.binding(key):
+                    self.store.put(self.binding_kind(), key, binding)
                 self.store.put("center-migrated", role + ":" + repo["key"], True)

@@ -81,6 +81,10 @@ def create_app(root=None, background=True):
     def health():
         return {"ok": True, "pid": os.getpid(), "scheduler": bool(scheduler.thread and scheduler.thread.is_alive()), "error": scheduler.error}
 
+    @app.get("/api/portal/session")
+    def local_session():
+        return {"mode": "local", "device": None, "online": True}
+
     @app.get("/api/state")
     def state():
         with scheduler.lock:
@@ -214,7 +218,7 @@ def create_app(root=None, background=True):
             return service.import_zip(stream, confirm)
 
     app.include_router(center_router(center, ensure_role))
-    app.include_router(link_router(center))
+    app.include_router(link_router(center.root))
 
     dist = Path(__file__).resolve().parents[1] / "dist"
     if dist.is_dir():

@@ -13,11 +13,15 @@ class Jobs:
     def __init__(self, center):
         self.center = center
 
+    def kind(self, role=None):
+        namespace = "portal:" if self.center.portal_channel else ""
+        return "center-job:" + namespace + (role or self.center.role)
+
     def all(self):
-        return self.center.store.all("center-job:" + self.center.role)
+        return self.center.store.all(self.kind())
 
     def get(self, task_id):
-        job = self.center.store.get("center-job:" + self.center.role, identifier(task_id))
+        job = self.center.store.get(self.kind(), identifier(task_id))
         if not job:
             raise ValueError("任务不存在于当前电脑的角色配置")
         return job
@@ -38,11 +42,18 @@ class Jobs:
             raise ValueError("请在开发端发起同步和获取更新")
         request_id = identifier(payload["requestId"])
         fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-        previous = center.store.get("center-request:B", request_id)
+        requests = "center-request:portal:B" if center.portal_channel else "center-request:B"
+        previous = center.store.get(requests, request_id)
         if previous:
             if previous["fingerprint"] != fingerprint:
                 raise ValueError("请求编号已用于其他操作，请重新确认提交内容")
             return self.get(previous["id"])
+        relay_device = None
+        if center.portal_channel:
+            relays = [device for device in center.peers if device["role"] == "A"]
+            if len(relays) != 1:
+                raise ValueError("请在已连接的电脑中保留一个中转端，再发起任务")
+            relay_device = relays[0]["id"]
         project = center.catalog.get(payload["projectId"])
         if self.active(project["id"]):
             raise ValueError("此项目已有待完成任务，请先继续或取消原任务")
@@ -62,6 +73,8 @@ class Jobs:
                "checkout": bool(payload.get("checkout")), "bindingPath": binding["path"],
                "files": payload.get("files", []), "commitMessage": payload.get("message", "").strip(),
                "note": payload.get("note", "").strip(), "commandCounter": 0}
+        if relay_device:
+            job["relayDevice"] = relay_device
         if job["type"] == "sync":
             if busy(git):
                 raise ValueError("开发端正在合并或变基，请先完成当前 Git 操作")
@@ -73,8 +86,8 @@ class Jobs:
                 index.parent.mkdir(parents=True, exist_ok=True)
                 job["prepared"] = prepare(git, job["files"], index)
         job_files.event(job, "已确认项目与分支，本次任务使用独立编号恢复")
-        center.store.put_many([("center-job:B", task_id, job),
-                               ("center-request:B", request_id, {"id": task_id, "fingerprint": fingerprint})])
+        center.store.put_many([(self.kind("B"), task_id, job),
+                               (requests, request_id, {"id": task_id, "fingerprint": fingerprint})])
         return job
 
     def prepare(self, job):

@@ -1,0 +1,17 @@
+.portal-entry {
+  width: min(460px, calc(100% - 40px));
+  margin: 15vh auto 40px;
+  font-size: 13px;
+
+  .banner {
+    margin-top: 12px;
+    margin-bottom: 0;
+  }
+}
+
+.portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}

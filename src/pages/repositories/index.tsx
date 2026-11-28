@@ -48,7 +48,8 @@ export default function Repositories() {
   const deviceName = (role: Role) =>
     state.settings.role === role
       ? state.device.name
-      : state.peer?.name || (role === "A" ? "中转端电脑" : "开发端电脑");
+      : (state.peer?.role === role ? state.peer.name : undefined) ||
+        (role === "A" ? "中转端电脑" : "开发端电脑");
   return (
     <>
       <div className="page-head">

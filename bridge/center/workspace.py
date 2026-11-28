@@ -16,10 +16,12 @@ class Workspace:
         self.local_role = None
         self.local_snapshot = (None, {})
         self.peer = None
+        self.peers = []
         self.error = ""
         self.last_inspect = self.last_announce = 0
         self.worker_running = False
         self.channel = None
+        self.portal_channel = None
         self.jobs = Jobs(self)
         self.catalog = Catalog(self)
         self.catalog.migrate()
@@ -39,6 +41,10 @@ class Workspace:
     def device(self):
         return inspection.device(self)
 
+    def attach_portal(self, mailbox):
+        self.catalog.migrate_portal_bindings()
+        self.portal_channel = mailbox
+
     def inspect_local(self, force=False, network=False):
         inspection.inspect_local(self, force, network)
 
@@ -53,7 +59,9 @@ class Workspace:
         try:
             self.channel = channel(self)
             self.catalog.sync(self.channel)
-            self.peer = inspection.peer(self, self.channel.records("devices"))
+            self.peers = inspection.other_devices(self, self.channel.records("devices"))
+            peer = inspection.peer(self, self.peers)
+            self.peer = {**peer, "online": time.time() - peer["seen"] < 20} if peer else None
             self.announce(force=True)
             self.error = ""
             return True
@@ -95,22 +103,28 @@ class Workspace:
         cache_role, cache = self.local_snapshot
         projects = []
         peer = self.peer
-        if peer and peer["role"] == role:
+        if peer and peer["role"] == role and not self.portal_channel:
             peer = None
         if peer:
             peer = {**peer, "online": time.time() - peer.get("seen", 0) < 20}
         for project in self.catalog.all():
             bindings = {"A": None, "B": None}
-            bindings[role] = cache.get(project["id"]) if cache_role == role else None
-            if peer:
+            if self.portal_channel or cache_role == role:
+                bindings[role] = cache.get(project["id"])
+            if peer and peer["role"] != role:
                 bindings[peer["role"]] = peer.get("bindings", {}).get(project["id"])
             projects.append({**project, "bindings": bindings})
-        return {"device": self.device(), "settings": {**config, **local_settings,
+        portal = {}
+        if self.portal_channel:
+            portal = {"relayCount": int(role == "A") + sum(item["role"] == "A" for item in self.peers),
+                      "connectedDevices": [{"id": item["id"], "name": item["name"], "role": item["role"],
+                                            "online": time.time() - item["seen"] < 20} for item in self.peers]}
+        return {**portal, "device": self.device(), "settings": {**config, **local_settings,
                 "deviceName": self.device()["name"], "hasLinkKey": bool(self.secret())},
                 "profiles": {role: {**settings.config(self, role), **self.store.role_profiles()[role],
                                     "hasLinkKey": bool(settings.secret(self, role))} for role in ("A", "B")},
                 "configRevision": revision, "projects": projects,
-                "tasks": self.store.all("center-job:" + role), "peer": peer, "channelAvailable": bool(self.channel and not self.error),
+                "tasks": self.store.all(self.jobs.kind(role)), "peer": peer, "channelAvailable": bool(self.channel and not self.error),
                 "channelError": self.error, "workerRunning": self.worker_running, "legacy": self.store.legacy(),
                 "legacyTaskCount": len(self.store.all("task"))}
 

@@ -25,11 +25,13 @@ def developer(center):
         if job.get("command"):
             center.channel.put_record("commands", job["id"], job["command"])
     for receipt in center.channel.listings("results"):
-        local = center.store.get("center-job:B", receipt["id"])
+        local = center.store.get(center.jobs.kind("B"), receipt["id"])
         if not local or receipt["revision"] == local.get("remoteRevision"):
             continue
         document = center.channel.receive("results", receipt["id"], job_files.folder(center, receipt["id"], True))
         incoming = job_files.validate_job(document)
+        if center.portal_channel and incoming.get("relayDevice") != local.get("relayDevice"):
+            raise ValueError("回执与已选中转设备不一致")
         if incoming["owner"] != center.device()["id"] or incoming["projectId"] != local["projectId"] or incoming["branch"] != local["branch"]:
             raise ValueError("任务回执与本机已确认请求不一致")
         if local["type"] == "sync" and incoming["sha"] != local["sha"]:
@@ -51,11 +53,20 @@ def developer(center):
 
 def relay(center):
     commands = {record.get("id"): record for record in center.channel.records("commands") if isinstance(record, dict)}
+    own = center.device()["id"]
     for request in center.channel.listings("requests"):
-        if center.store.get("center-job:A", request["id"]):
+        if center.portal_channel and request.get("relayDevice") != own:
+            continue
+        if (center.store.get(center.jobs.kind("A"), request["id"])
+                or center.store.get("center-own-request", request["id"])):
             continue
         document = center.channel.receive("requests", request["id"], job_files.folder(center, request["id"]))
         job = job_files.validate_job(document)
+        if job["owner"] == own:
+            center.store.put("center-own-request", job["id"], True)
+            continue
+        if center.portal_channel and job.get("relayDevice") != own:
+            continue
         job.update(status="running", step=0, error="", reason="", commandSeen=0)
         job_files.event(job, "中转端已接收同一任务编号，开始自动处理")
         job_files.save(center, job)

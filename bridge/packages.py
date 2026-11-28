@@ -68,8 +68,12 @@ def publish(source, destination, replace=False):
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name("." + destination.name + "-" + uuid.uuid4().hex)
     shutil.copytree(source, temporary)
-    validate(temporary)
-    write_json(temporary / "READY", {"revision": validate(temporary).get("revision")})
+    document = validate(temporary)
+    ready = {"revision": document.get("revision")}
+    job = document.get("job")
+    if isinstance(job, dict) and "relayDevice" in job:
+        ready["relayDevice"] = job["relayDevice"]
+    write_json(temporary / "READY", ready)
     if replace and destination.exists():
         # READY is removed before replacing files, so readers ignore partial receipts.
         (destination / "READY").unlink(missing_ok=True)

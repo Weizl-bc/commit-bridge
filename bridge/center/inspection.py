@@ -52,17 +52,26 @@ def status(center):
     role = center.role
     cache_role, cache = center.local_snapshot
     return {**device(center), "role": role, "seen": time.time(),
-            "bindings": cache if cache_role == role else {},
+            "bindings": cache if center.portal_channel or cache_role == role else {},
             "publicUrl": center.config()["publicUrl"], "workerRunning": center.worker_running,
             "activeJobs": [job["id"] for job in center.jobs.all() if job["status"] in
                            ("preparing", "waiting", "running", "blocked", "cancel_requested")]}
 
 
-def peer(center, records):
-    own, role = center.device()["id"], center.role
-    choices = [record for record in records if isinstance(record, dict) and record.get("id") != own
-               and record.get("role") in ("A", "B") and record["role"] != role
+def other_devices(center, records):
+    own = center.device()["id"]
+    return [record for record in records if isinstance(record, dict) and record.get("id") != own
+               and record.get("role") in ("A", "B") and isinstance(record.get("id"), str)
                and type(record.get("seen")) in (int, float) and isinstance(record.get("bindings"), dict)]
+
+
+def peer(center, devices):
+    choices = [device for device in devices if device["role"] != center.role]
+    if center.portal_channel:
+        choices = choices or devices
+        if choices:
+            # Keep the shown developer stable even when several heartbeats arrive.
+            return min(choices, key=lambda record: (time.time() - record["seen"] >= 20, record["id"]))
     if not choices:
         return None
     selected = max(choices, key=lambda record: record.get("seen", 0))

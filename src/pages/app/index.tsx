@@ -20,7 +20,15 @@ function locationState() {
     id: id || "",
   };
 }
-export default function App() {
+export default function App({
+  onUnpair,
+  unpairing,
+  sessionError,
+}: {
+  onUnpair?: () => void;
+  unpairing?: boolean;
+  sessionError?: string;
+}) {
   const [state, setState] = useState<CenterState>();
   const stateRef = useRef<CenterState | undefined>(undefined);
   const [route, setRoute] = useState(locationState);
@@ -210,13 +218,22 @@ export default function App() {
               {state.device.name}
             </span>
             <Badge className="blue">{roleName(state.settings.role)}</Badge>
+            {onUnpair && (
+              <Button
+                size="small"
+                onClick={onUnpair}
+                disabled={busy || unpairing}
+              >
+                解除此浏览器配对
+              </Button>
+            )}
           </div>
         </header>
         <main className="workspace" id="main">
           <div className="device-strip">
             <div className="device-identity">
               <Icon name="monitor" />
-              <span>当前服务电脑</span>
+              <span>{onUnpair ? "已配对电脑" : "当前服务电脑"}</span>
               <strong title={state.device.hostname}>{state.device.name}</strong>
               <Badge className="blue">{roleName(state.settings.role)}</Badge>
               <span>{state.device.system}</span>
@@ -235,6 +252,15 @@ export default function App() {
             </div>
           </div>
           {error && !dialog && <Alert className="red">{error}</Alert>}
+          {sessionError && <Alert className="red">{sessionError}</Alert>}
+          {state.relayCount !== undefined && state.relayCount !== 1 && (
+            <Alert>
+              {state.relayCount === 0
+                ? "当前没有电脑设为中转端。"
+                : "目前有多台电脑设为中转端。"}{" "}
+              发起新任务前，请保留一台中转端。
+            </Alert>
+          )}
           {state.channelError && route.page !== "settings" && (
             <Alert>
               {state.channelError}{" "}

@@ -133,6 +133,7 @@ function ConfirmDialog() {
 }
 function HelpDialog() {
   const ui = useCenter();
+  const hosted = ui.state.settings.mode === "portal";
   return (
     <CenterForm
       title="使用说明"
@@ -145,7 +146,9 @@ function HelpDialog() {
         <section>
           <h3>1. 连接两台电脑</h3>
           <p>
-            分别在本机设置中选择开发端和中转端。使用共享目录时，选择同一个共享位置在各端可访问的路径；使用服务连接时，在中转端生成密钥并保存，然后把中转端地址和密钥填到开发端。
+            {hosted
+              ? "中转电脑托管网页。开发电脑启动本机服务后打开同一网址，输入自己的配对码。配对完成后，在本机设置中为当前电脑选择角色。"
+              : "分别在本机设置中选择开发端和中转端。共享目录模式下，两端选择同一个共享位置。服务连接模式下，在中转端生成密钥，再把地址和密钥填到开发端。"}
           </p>
         </section>
         <section>
@@ -173,15 +176,17 @@ function HelpDialog() {
             对端离线时排队，恢复连接后继续。任务在后台持久保存；失败重试沿用本次提交编号。任务记录提供真实步骤、提交号与错误。
           </p>
         </section>
-        <section>
-          <h3>服务连接部署</h3>
-          <p>
-            中转端启动时通过 <code>BRIDGE_HOST</code>{" "}
-            设置开发端可访问的监听地址；默认只监听本机。端口由{" "}
-            <code>BRIDGE_PORT</code> 设置，默认
-            8765。网络访问由部署环境负责提供，配置后使用“检查连接配置”验证。
-          </p>
-        </section>
+        {!hosted && (
+          <section>
+            <h3>服务连接部署</h3>
+            <p>
+              中转端启动时通过 <code>BRIDGE_HOST</code>{" "}
+              设置开发端可访问的监听地址；默认只监听本机。端口由{" "}
+              <code>BRIDGE_PORT</code> 设置，默认
+              8765。网络访问由部署环境负责提供，配置后使用“检查连接配置”验证。
+            </p>
+          </section>
+        )}
         <Alert className="blue">
           当前电脑 {ui.state.device.name} 正在运行
           {roleName(ui.state.settings.role)}服务。远程打开页面，目录选择与 Git

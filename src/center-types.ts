@@ -1,6 +1,6 @@
 import type { State as LegacyState } from "./types";
 export type Role = "A" | "B";
-export type Mode = "shared" | "service";
+export type Mode = "shared" | "service" | "portal";
 export interface FileChange {
   path: string;
   status: string;
@@ -68,6 +68,13 @@ export interface CenterState {
   workerRunning: boolean;
   legacy: LegacyState["legacy"];
   legacyTaskCount: number;
+  relayCount?: number;
+  connectedDevices?: {
+    id: string;
+    name: string;
+    role: Role;
+    online: boolean;
+  }[];
 }
 export interface Job {
   id: string;

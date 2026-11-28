@@ -66,7 +66,8 @@ export default function ProjectPage({ project: p }: { project: Project }) {
   function endpoint(endpointRole: Role) {
     const binding = p.bindings[endpointRole],
       local = role === endpointRole;
-    const computer = local ? state.device : state.peer;
+    const peer = state.peer?.role === endpointRole ? state.peer : null;
+    const computer = local ? state.device : peer;
     return (
       <article
         className={"endpoint " + (local ? "current" : "")}
@@ -82,14 +83,8 @@ export default function ProjectPage({ project: p }: { project: Project }) {
               </small>
             </div>
           </div>
-          <Badge
-            className={local ? "blue" : state.peer?.online ? "green" : "amber"}
-          >
-            {local
-              ? "当前电脑"
-              : state.peer?.online
-                ? "已连接"
-                : "离线 / 未连接"}
+          <Badge className={local ? "blue" : peer?.online ? "green" : "amber"}>
+            {local ? "当前电脑" : peer?.online ? "已连接" : "离线 / 未连接"}
           </Badge>
         </div>
         <div className="path-box">
@@ -130,7 +125,7 @@ export default function ProjectPage({ project: p }: { project: Project }) {
           <span>
             {local
               ? "此路径属于当前电脑"
-              : `由对应电脑维护${state.peer?.seen ? " · 上次上报 " + formatTime(state.peer.seen) : ""}`}
+              : `由对应电脑维护${peer?.seen ? " · 上次上报 " + formatTime(peer.seen) : ""}`}
           </span>
           {local ? (
             <Button
@@ -141,17 +136,13 @@ export default function ProjectPage({ project: p }: { project: Project }) {
               <Icon name="folder" />
               {binding ? "修改本机路径" : "绑定本机路径"}
             </Button>
-          ) : state.peer?.publicUrl ? (
-            <ButtonLink
-              href={state.peer.publicUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
+          ) : peer?.publicUrl ? (
+            <ButtonLink href={peer.publicUrl} target="_blank" rel="noreferrer">
               打开对端页面
             </ButtonLink>
-          ) : (
+          ) : !binding ? (
             <small>请在对应电脑上完成配置</small>
-          )}
+          ) : null}
         </div>
       </article>
     );
@@ -185,7 +176,11 @@ export default function ProjectPage({ project: p }: { project: Project }) {
           {role === "B" ? (
             <>
               <Button
-                disabled={ui.busy || !!currentTask}
+                disabled={
+                  ui.busy ||
+                  !!currentTask ||
+                  (state.relayCount !== undefined && state.relayCount !== 1)
+                }
                 onClick={() => prepare("fetch")}
               >
                 <Icon name="download" />
@@ -193,7 +188,11 @@ export default function ProjectPage({ project: p }: { project: Project }) {
               </Button>
               <Button
                 variant="primary"
-                disabled={ui.busy || !!currentTask}
+                disabled={
+                  ui.busy ||
+                  !!currentTask ||
+                  (state.relayCount !== undefined && state.relayCount !== 1)
+                }
                 onClick={() => prepare("sync")}
               >
                 <Icon name="push" />

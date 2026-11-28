@@ -12,7 +12,7 @@ def folder(center, task_id, result=False):
 
 def save(center, job):
     job["updated"] = time.time()
-    center.store.put("center-job:" + center.role, job["id"], job)
+    center.store.put(center.jobs.kind(), job["id"], job)
 
 
 def event(job, text):

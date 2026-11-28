@@ -33,7 +33,8 @@ class Scheduler:
                 with self.lock:
                     if self.workspace:
                         self.workspace.tick()
-                    self.tick()
+                    if not self.workspace or not self.workspace.portal_channel:
+                        self.tick()
                 self.error = ""
             except Exception as error:
                 from .git import redact

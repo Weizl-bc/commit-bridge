@@ -1,3 +1,9 @@
+let expectedDevice: string | undefined;
+
+export function setExpectedDevice(device?: string) {
+  expectedDevice = device;
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -11,6 +17,7 @@ export async function api<T>(
         ? {}
         : { "Content-Type": "application/json" }),
       ...(role ? { "X-Bridge-Role": role } : {}),
+      ...(expectedDevice ? { "X-Bridge-Expected-Device": expectedDevice } : {}),
     },
     body:
       body === undefined
@@ -20,7 +27,7 @@ export async function api<T>(
           : JSON.stringify(body),
   });
   if (!response.ok) {
-    const error = await response.json();
+    const error = await response.json().catch(() => ({}));
     throw new Error(
       Array.isArray(error.detail)
         ? error.detail.map((item: { msg: string }) => item.msg).join("；")

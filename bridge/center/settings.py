@@ -5,6 +5,8 @@ from urllib.parse import urlsplit
 
 
 def config(center, role=None):
+    if center.portal_channel:
+        return {"mode": "portal", "peerUrl": "", "publicUrl": "", "channelLabel": "服务器交接通道"}
     return {"mode": "shared", "peerUrl": "", "publicUrl": "", "channelLabel": "代码协作通道",
             **center.store.get("center-config", role or center.role, {})}
 
@@ -31,12 +33,18 @@ def generate_key(center):
 
 def save(center, payload):
     role = payload["role"]
-    if role not in ("A", "B") or payload["mode"] not in ("shared", "service"):
+    modes = ("portal",) if center.portal_channel else ("shared", "service")
+    if role not in ("A", "B") or payload["mode"] not in modes:
         raise ValueError("请选择有效的服务角色和连接方式")
     if center.jobs.running_any():
         raise ValueError("本机正在执行 Git 操作，请等待当前步骤结束后再修改服务设置")
     if not payload["deviceName"].strip():
         raise ValueError("请填写当前电脑名称")
+    if center.portal_channel:
+        center.store.configure(role, center.store.role_profiles()[role]["share"])
+        center.store.put("center-private", "device-name", payload["deviceName"].strip())
+        refresh(center)
+        return
     share = payload.get("share", "").strip()
     if share and not Path(share).is_absolute():
         raise ValueError("共享目录必须是当前电脑的绝对路径")
@@ -55,6 +63,10 @@ def save(center, payload):
     center.store.put("center-private", "device-name", payload["deviceName"].strip())
     center.store.put("center-config", role, {field: payload.get(field, "").strip()
                      for field in ("mode", "peerUrl", "publicUrl", "channelLabel")})
+    refresh(center)
+
+
+def refresh(center):
     center.last_inspect = 0
     center.last_announce = 0
     center.error = ""

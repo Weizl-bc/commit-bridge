@@ -15,29 +15,39 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class HttpMailbox:
-    def __init__(self, url, key, root):
+    def __init__(self, url, key, root, device=None):
         parsed = urlsplit(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("请填写不含认证信息的中转端 HTTP 服务地址")
         if len(key) < 24:
             raise ValueError("请填写两端一致的连接密钥")
-        self.url, self.key, self.root = url.rstrip("/"), key, Path(root)
+        self.url, self.root = url.rstrip("/"), Path(root)
+        self.prefix = "/api/portal/link/" if device else "/api/link/"
+        self.hosted = bool(device)
+        if device:
+            from ..portal.security import agent_headers
+            self.headers = agent_headers(device, key)
+        else:
+            self.headers = {"X-Bridge-Link-Key": key}
 
     def request(self, suffix, body=None, method="GET", binary=False):
-        headers = {"X-Bridge-Link-Key": self.key}
+        headers = self.headers.copy()
         if binary:
             headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(body.seek(0, 2))})
             body.seek(0)
         elif body is not None:
             body = json.dumps(body, ensure_ascii=False).encode()
             headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(self.url + "/api/link/" + suffix, data=body, headers=headers, method=method)
+        request = urllib.request.Request(self.url + self.prefix + suffix, data=body, headers=headers, method=method)
         try:
             return urllib.request.build_opener(NoRedirect).open(request, timeout=30)
         except (urllib.error.URLError, OSError) as error:
             if isinstance(error, urllib.error.HTTPError) and error.code in (401, 403):
+                if self.hosted:
+                    raise ValueError("本机服务未通过服务器认证") from error
                 raise ValueError("中转端连接密钥不匹配，请核对两端设置") from error
-            raise ValueError("无法连接中转端服务，任务已保留，等待连接恢复") from error
+            label = "交接服务器" if self.hosted else "中转端服务"
+            raise ValueError(f"无法连接{label}，任务已保留，等待连接恢复") from error
 
     def records(self, group):
         with self.request("records/" + group) as response:
@@ -72,6 +82,8 @@ class HttpMailbox:
 
 
 def channel(center):
+    if center.portal_channel:
+        return center.portal_channel
     config = center.config()
     if config["mode"] == "service":
         if center.role == "A":

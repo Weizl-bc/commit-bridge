@@ -16,6 +16,7 @@ import LegacyProfile from "../../components/legacy-profile";
 export default function SettingsPage() {
   const ui = useCenter();
   const { state } = ui;
+  const hosted = state.settings.mode === "portal";
   const [draft, setDraft] = useState({ ...state.settings, linkKey: "" });
   const [revealed, setRevealed] = useState("");
   const [check, setCheck] = useState("");
@@ -37,11 +38,16 @@ export default function SettingsPage() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = payload(event.currentTarget);
-    void ui.run(async () => {
-      await ui.api("/settings", "PUT", data);
-      setDraft((old) => ({ ...old, linkKey: "" }));
-      setRevealed("");
-    }, "本机设置已保存，仓库路径按角色独立保留");
+    void ui.run(
+      async () => {
+        await ui.api("/settings", "PUT", data);
+        setDraft((old) => ({ ...old, linkKey: "" }));
+        setRevealed("");
+      },
+      hosted
+        ? "已保存当前电脑的设置"
+        : "本机设置已保存，仓库路径按角色独立保留",
+    );
   }
   return (
     <>
@@ -74,7 +80,11 @@ export default function SettingsPage() {
             <PanelHeader>
               <div>
                 <h2>当前电脑与连接</h2>
-                <p>修改只作用于这台服务电脑，远程打开页面也一样。</p>
+                <p>
+                  {hosted
+                    ? "此处配置与本浏览器配对的电脑。"
+                    : "修改只作用于这台服务电脑，远程打开页面也一样。"}
+                </p>
               </div>
               <Badge className="blue">{roleName(state.settings.role)}</Badge>
             </PanelHeader>
@@ -107,131 +117,142 @@ export default function SettingsPage() {
                   </div>
                   {draft.role !== state.settings.role && (
                     <Alert>
-                      保存后，这台电脑将运行{roleName(draft.role)}
-                      服务，加载该角色独立保存的连接设置和仓库路径。对端电脑角色不会改变。
+                      {hosted
+                        ? `将 ${state.device.name} 设为${roleName(draft.role)}，继续使用这台电脑已绑定的仓库。`
+                        : `保存后，这台电脑将运行${roleName(draft.role)}服务，加载该角色保存的连接设置和仓库路径。`}
                     </Alert>
                   )}
-                  <Field>
-                    <span>自动交接方式</span>
-                    <Select
-                      value={draft.mode}
-                      onChange={(event) =>
-                        changed(
-                          "mode",
-                          event.target.value as "service" | "shared",
-                        )
-                      }
-                    >
-                      <option value="shared">共享目录</option>
-                      <option value="service">中转端服务连接</option>
-                    </Select>
-                  </Field>
-                  <TextField
-                    label="通道名称"
-                    name="channelLabel"
-                    value={draft.channelLabel}
-                    maxLength={100}
-                    onChange={(event) =>
-                      changed("channelLabel", event.target.value)
-                    }
-                  />
-                  {draft.mode === "shared" ? (
-                    <>
-                      <DirectoryField
-                        key={draft.role}
-                        label="本机可访问的共享目录"
-                        name="share"
-                        defaultValue={draft.share}
-                        computer={state.device.name}
-                        onValueChange={(value) => changed("share", value)}
-                      />
-                      <Alert className="blue">
-                        两台电脑选择同一个共享位置各自可访问的路径。系统自动交接项目资料、Git
-                        提交和处理结果；这里不是代码仓库目录。
-                      </Alert>
-                    </>
+                  {hosted ? (
+                    <Alert className="blue">
+                      两端通过当前服务器自动交接。浏览和选择仓库目录时，使用{" "}
+                      {state.device.name} 上的文件夹。
+                    </Alert>
                   ) : (
                     <>
-                      {draft.role === "B" ? (
-                        <TextField
-                          label="中转端服务地址"
-                          name="peerUrl"
-                          value={draft.peerUrl}
-                          required
-                          type="url"
-                          placeholder="http://中转端地址:8765"
+                      <Field>
+                        <span>自动交接方式</span>
+                        <Select
+                          value={draft.mode}
                           onChange={(event) =>
-                            changed("peerUrl", event.target.value)
+                            changed(
+                              "mode",
+                              event.target.value as "service" | "shared",
+                            )
                           }
-                        />
-                      ) : (
-                        <Alert className="blue">
-                          本机接收开发端请求并运行
-                          Git。请生成连接密钥，保存设置，再将本机可访问的服务地址和密钥填写到开发端。
-                        </Alert>
-                      )}
+                        >
+                          <option value="shared">共享目录</option>
+                          <option value="service">中转端服务连接</option>
+                        </Select>
+                      </Field>
                       <TextField
-                        label={
-                  state.profiles[draft.role].hasLinkKey
-                            ? "连接密钥（留空保留已保存值）"
-                            : "连接密钥"
-                        }
-                        name="linkKey"
-                        type="password"
-                        autoComplete="new-password"
-                        value={draft.linkKey}
+                        label="通道名称"
+                        name="channelLabel"
+                        value={draft.channelLabel}
+                        maxLength={100}
                         onChange={(event) =>
-                          changed("linkKey", event.target.value)
+                          changed("channelLabel", event.target.value)
                         }
                       />
-                      {draft.role === "A" && (
-                        <div className="actions">
-                          <Button
-                            disabled={ui.busy}
-                            onClick={() =>
-                              void ui.run(async () => {
-                                const result = await ui.api<{ key: string }>(
-                                  "/link-key",
-                                  "POST",
-                                );
-                                setRevealed(result.key);
-                              })
-                            }
-                          >
-                            生成 / 查看本机连接密钥
-                          </Button>
-                        </div>
-                      )}
-                      {revealed && (
-                        <Field>
-                          <span>请复制到开发端的连接密钥</span>
-                          <input
-                            readOnly
-                            value={revealed}
-                            aria-label="本机连接密钥"
-                            onFocus={(event) => event.currentTarget.select()}
+                      {draft.mode === "shared" ? (
+                        <>
+                          <DirectoryField
+                            key={draft.role}
+                            label="本机可访问的共享目录"
+                            name="share"
+                            defaultValue={draft.share}
+                            computer={state.device.name}
+                            onValueChange={(value) => changed("share", value)}
                           />
-                          <small className="helper">
-                            此值只在当前弹出时显示，不会进入项目资料。
-                          </small>
-                        </Field>
+                          <Alert className="blue">
+                            两台电脑选择同一个共享位置各自可访问的路径。系统自动交接项目资料、Git
+                            提交和处理结果；这里不是代码仓库目录。
+                          </Alert>
+                        </>
+                      ) : (
+                        <>
+                          {draft.role === "B" ? (
+                            <TextField
+                              label="中转端服务地址"
+                              name="peerUrl"
+                              value={draft.peerUrl}
+                              required
+                              type="url"
+                              placeholder="http://中转端地址:8765"
+                              onChange={(event) =>
+                                changed("peerUrl", event.target.value)
+                              }
+                            />
+                          ) : (
+                            <Alert className="blue">
+                              本机接收开发端请求并运行
+                              Git。请生成连接密钥，保存设置，再将本机可访问的服务地址和密钥填写到开发端。
+                            </Alert>
+                          )}
+                          <TextField
+                            label={
+                              state.profiles[draft.role].hasLinkKey
+                                ? "连接密钥（留空保留已保存值）"
+                                : "连接密钥"
+                            }
+                            name="linkKey"
+                            type="password"
+                            autoComplete="new-password"
+                            value={draft.linkKey}
+                            onChange={(event) =>
+                              changed("linkKey", event.target.value)
+                            }
+                          />
+                          {draft.role === "A" && (
+                            <div className="actions">
+                              <Button
+                                disabled={ui.busy}
+                                onClick={() =>
+                                  void ui.run(async () => {
+                                    const result = await ui.api<{
+                                      key: string;
+                                    }>("/link-key", "POST");
+                                    setRevealed(result.key);
+                                  })
+                                }
+                              >
+                                生成 / 查看本机连接密钥
+                              </Button>
+                            </div>
+                          )}
+                          {revealed && (
+                            <Field>
+                              <span>请复制到开发端的连接密钥</span>
+                              <input
+                                readOnly
+                                value={revealed}
+                                aria-label="本机连接密钥"
+                                onFocus={(event) =>
+                                  event.currentTarget.select()
+                                }
+                              />
+                              <small className="helper">
+                                此值只在当前弹出时显示，不会进入项目资料。
+                              </small>
+                            </Field>
+                          )}
+                        </>
                       )}
+                      <TextField
+                        label="本机页面入口（可选）"
+                        name="publicUrl"
+                        value={draft.publicUrl}
+                        type="url"
+                        placeholder="另一台电脑可以打开的本机页面地址"
+                        onChange={(event) =>
+                          changed("publicUrl", event.target.value)
+                        }
+                      />
+                      <small className="form-note">
+                        目录属于运行本服务的电脑 {state.device.hostname}
+                        。连接密钥只保存在本机，不随项目资料交换。
+                      </small>
                     </>
                   )}
-                  <TextField
-                    label="本机页面入口（可选）"
-                    name="publicUrl"
-                    value={draft.publicUrl}
-                    type="url"
-                    placeholder="另一台电脑可以打开的本机页面地址"
-                    onChange={(event) =>
-                      changed("publicUrl", event.target.value)
-                    }
-                  />
-                  <small className="form-note">
-                    目录属于运行本服务的电脑 {state.device.hostname}
-                    。连接密钥只保存在本机，不随项目资料交换。
-                  </small>
                   {check && <Alert className="green">{check}</Alert>}
                 </div>
               </PanelBody>
@@ -240,20 +261,24 @@ export default function SettingsPage() {
                   disabled={ui.busy}
                   onClick={(event) => {
                     const form = event.currentTarget.closest("form")!;
-                    if (!form.reportValidity()) return;
+                    if (!hosted && !form.reportValidity()) return;
                     const data = payload(form);
                     void ui.run(async () => {
-                      const result = await ui.api<{ detail: string }>(
-                        "/check-config",
+                      const result = await ui.api<{
+                        detail: string;
+                        ok?: boolean;
+                      }>(
+                        hosted ? "/check" : "/check-config",
                         "POST",
-                        data,
+                        hosted ? undefined : data,
                       );
+                      if (result.ok === false) throw new Error(result.detail);
                       setCheck(result.detail);
                     });
                   }}
                 >
                   <Icon name="link" />
-                  检查连接配置
+                  {hosted ? "检查服务器连接" : "检查连接配置"}
                 </Button>
                 <Button type="submit" variant="primary" disabled={ui.busy}>
                   保存本机设置
@@ -283,12 +308,34 @@ export default function SettingsPage() {
                 </dd>
                 <dt>自动交接通道</dt>
                 <dd>{state.channelAvailable ? "可用" : "待配置 / 恢复"}</dd>
-                <dt>对端电脑</dt>
-                <dd>{state.peer?.name || "尚未发现"}</dd>
-                <dt>对端角色</dt>
-                <dd>{state.peer ? roleName(state.peer.role) : "—"}</dd>
-                <dt>最后上报</dt>
-                <dd>{state.peer ? formatTime(state.peer.seen) : "—"}</dd>
+                {hosted ? (
+                  <>
+                    <dt>其他电脑</dt>
+                    <dd>
+                      {state.connectedDevices?.length
+                        ? state.connectedDevices.map((device) => (
+                            <div key={device.id}>
+                              {device.name} · {roleName(device.role)}{" "}
+                              <Badge
+                                className={device.online ? "green" : "amber"}
+                              >
+                                {device.online ? "在线" : "离线"}
+                              </Badge>
+                            </div>
+                          ))
+                        : "等待连接"}
+                    </dd>
+                  </>
+                ) : (
+                  <>
+                    <dt>对端电脑</dt>
+                    <dd>{state.peer?.name || "尚未发现"}</dd>
+                    <dt>对端角色</dt>
+                    <dd>{state.peer ? roleName(state.peer.role) : "—"}</dd>
+                    <dt>最后上报</dt>
+                    <dd>{state.peer ? formatTime(state.peer.seen) : "—"}</dd>
+                  </>
+                )}
               </dl>
               {state.channelError && (
                 <div className="section-gap">
@@ -312,7 +359,9 @@ export default function SettingsPage() {
                   GitLab 密码。
                 </p>
                 <p className="form-note">
-                  使用服务连接时，中转端需监听开发端可访问的网络地址。部署方式及离线恢复见使用说明。
+                  {hosted
+                    ? "保持本机服务运行，就可以在同一服务器页面提交或获取代码。"
+                    : "使用服务连接时，中转端需监听开发端可访问的网络地址。部署方式及离线恢复见使用说明。"}
                 </p>
                 <Button onClick={() => ui.open({ kind: "help" })}>
                   查看使用说明
