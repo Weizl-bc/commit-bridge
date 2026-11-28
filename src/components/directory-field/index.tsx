@@ -11,12 +11,14 @@ export default function DirectoryField({
   defaultValue = "",
   required = true,
   computer,
+  onValueChange,
 }: {
   label: string;
   name: string;
   defaultValue?: string;
   required?: boolean;
   computer?: string;
+  onValueChange?: (value: string) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -42,6 +44,7 @@ export default function DirectoryField({
           defaultValue={defaultValue}
           required={required}
           aria-describedby={id + "-help"}
+          onChange={(event) => onValueChange?.(event.target.value)}
         />
         <Button
           variant="secondary"
@@ -63,6 +66,7 @@ export default function DirectoryField({
           onChoose={(path) => {
             if (input.current) {
               input.current.value = path;
+              onValueChange?.(path);
               input.current.focus();
             }
             setInitial(null);

@@ -17,11 +17,16 @@ from .instance import InstanceLock
 from .schemas import SettingsInput, RepoInput, TaskInput, RetryInput, ShareInput
 from .directories import browse_directory
 from .device import describe
+from .center.workspace import Workspace
+from .center.routes import router as center_router
+from .center.link_routes import router as link_router
 
 
 def create_app(root=None, background=True):
     service = Service(root or os.getenv("BRIDGE_DATA", str(Path.home() / ".commit-bridge")))
     scheduler = Scheduler(service)
+    center = Workspace(service, scheduler.lock)
+    scheduler.workspace = center
     instance = InstanceLock(service.root)
     public_origin = os.getenv("BRIDGE_PUBLIC_ORIGIN", "").rstrip("/")
     public_host = urlsplit(public_origin).netloc if public_origin else ""
@@ -30,16 +35,19 @@ def create_app(root=None, background=True):
     async def lifespan(app):
         instance.acquire()
         if background:
+            center.start()
             scheduler.start()
         try:
             yield
         finally:
             scheduler.stop()
+            center.stop()
             instance.release()
 
     app = FastAPI(title="Commit Bridge", lifespan=lifespan)
     app.state.service = service
     app.state.scheduler = scheduler
+    app.state.workspace = center
 
     def ensure_role(request):
         expected = request.headers.get("X-Bridge-Role") or request.query_params.get("role")
@@ -48,6 +56,14 @@ def create_app(root=None, background=True):
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
+        if request.url.path.startswith("/api/link/"):
+            import secrets
+            actual = request.headers.get("X-Bridge-Link-Key", "")
+            expected = center.secret()
+            if (center.role != "A" or center.config()["mode"] != "service" or not expected
+                    or not secrets.compare_digest(actual, expected)):
+                return JSONResponse({"detail": "服务连接认证失败"}, status_code=403)
+            return await call_next(request)
         authority = request.headers.get("host", "")
         host = authority.split(":")[0]
         origin = request.headers.get("origin")
@@ -196,6 +212,9 @@ def create_app(root=None, background=True):
                 stream.write(chunk)
             stream.seek(0)
             return service.import_zip(stream, confirm)
+
+    app.include_router(center_router(center, ensure_role))
+    app.include_router(link_router(center))
 
     dist = Path(__file__).resolve().parents[1] / "dist"
     if dist.is_dir():

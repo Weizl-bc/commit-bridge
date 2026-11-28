@@ -1,107 +1,17 @@
-.btn {
-  display: inline-flex;
-  min-height: 40px;
-  padding: 0 12px;
-  justify-content: center;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--control);
-  border-radius: var(--radius);
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 650;
-  white-space: nowrap;
-  text-decoration: none;
-  transition:
-    background-color var(--ease),
-    border-color var(--ease),
-    color var(--ease);
-}
-
-.btn .icon {
-  width: 16px;
-  height: 16px;
-}
-
-.btn:not(:disabled):hover {
-  background: var(--surface);
-  border-color: #869bb0;
-}
-
-.btn:not(:disabled):active {
-  background: var(--soft);
-}
-
-.btn.primary {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: #fff;
-}
-
-.btn.primary:not(:disabled):hover,
-.btn.primary:not(:disabled):active {
-  background: var(--blue-dark);
-  border-color: var(--blue-dark);
-}
-
-.btn.secondary {
-  color: var(--blue-dark);
-  border-color: var(--control);
-}
-
-.btn.secondary:not(:disabled):hover {
-  background: var(--tint);
-}
-
-.btn.danger {
-  background: var(--red);
-  border-color: var(--red);
-  color: #fff;
-}
-
-.btn.danger:not(:disabled):hover {
-  background: #7f1524;
-  border-color: #7f1524;
-}
-
-.btn:disabled {
-  color: var(--muted);
-  background: var(--soft);
-  border-color: var(--line);
-}
-
-.btn.compact {
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.btn.icon-only {
-  width: 36px;
-  min-height: 36px;
-  padding: 0;
-}
-
-.text-btn {
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--blue-dark);
-  font-size: 13px;
-  font-weight: 650;
-  padding: 5px 2px;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.text-btn:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .btn svg,
 .text-btn svg,
 .nav-button svg {
   flex: none;
+}
+.btn.compact {
+  align-self: center;
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.btn.icon-only {
+  width: 30px;
+  padding: 4px;
 }
 .btn:disabled {
   cursor: not-allowed;
@@ -109,5 +19,4 @@
 .text-btn:disabled {
   color: var(--muted);
   cursor: not-allowed;
-  text-decoration: none;
 }

@@ -13,6 +13,7 @@ class Scheduler:
         self.stop_event = threading.Event()
         self.thread = None
         self.error = ""
+        self.workspace = None
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -30,6 +31,8 @@ class Scheduler:
         while not self.stop_event.is_set():
             try:
                 with self.lock:
+                    if self.workspace:
+                        self.workspace.tick()
                     self.tick()
                 self.error = ""
             except Exception as error:

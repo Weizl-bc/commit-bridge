@@ -12,10 +12,14 @@ export default function Modal({
   title,
   close,
   children,
+  description,
+  wide = false,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
+  description?: string;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -32,9 +36,13 @@ export default function Modal({
         close();
       }}
       aria-labelledby={titleId}
+      className={wide ? "wide" : undefined}
     >
       <header className="dialog-head">
-        <h2 id={titleId}>{title}</h2>
+        <div>
+          <h2 id={titleId}>{title}</h2>
+          {description && <p>{description}</p>}
+        </div>
         <Button type="button" iconOnly onClick={close} aria-label="关闭弹窗">
           <IconX size={18} />
         </Button>
@@ -49,5 +57,5 @@ export function ModalBody(props: HTMLAttributes<HTMLDivElement>) {
 }
 
 export function ModalFooter(props: HTMLAttributes<HTMLElement>) {
-  return <footer className="form-foot" {...props} />;
+  return <footer className="dialog-foot" {...props} />;
 }

@@ -28,6 +28,12 @@ class Store:
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO records VALUES (?,?,?)", (self._kind(db, kind), key, json.dumps(value)))
 
+    def put_many(self, records):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for kind, key, value in records:
+                db.execute("INSERT OR REPLACE INTO records VALUES (?,?,?)", (self._kind(db, kind), key, json.dumps(value)))
+
     def all(self, kind):
         with self.connect() as db:
             return [json.loads(row[0]) for row in db.execute("SELECT body FROM records WHERE kind=? ORDER BY rowid DESC", (self._kind(db, kind),))]

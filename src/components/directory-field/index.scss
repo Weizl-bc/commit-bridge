@@ -18,11 +18,3 @@
     flex: none;
   }
 }
-@media (max-width: 440px) {
-  .directory-control {
-    flex-wrap: wrap;
-    input {
-      flex-basis: 100%;
-    }
-  }
-}

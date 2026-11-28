@@ -28,7 +28,7 @@ export default function Badge({
   const [label, tone] = statuses[status || ""] || [status, ""];
   return (
     <span
-      className={["pill", tone, className].filter(Boolean).join(" ")}
+      className={["badge", "pill", tone, className].filter(Boolean).join(" ")}
       {...props}
     >
       {status ? label : children}
