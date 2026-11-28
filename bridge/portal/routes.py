@@ -2,8 +2,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from typing import Literal
+from urllib.parse import urlsplit
 from .commands import Command, Reply, MAX_REQUEST, MAX_REPLY, allowed, read_json
 from .registry import COOKIE, PAIR_SECONDS, SESSION_SECONDS
+from .security import device_role
 
 
 class DeviceInfo(BaseModel):
@@ -14,6 +17,7 @@ class DeviceInfo(BaseModel):
 
 class PairInput(BaseModel):
     code: str = Field(min_length=12, max_length=24)
+    role: Literal["A", "B"] | None = None
 
 
 def router(registry, broker, public_origin, host_id, execute_host):
@@ -32,7 +36,8 @@ def router(registry, broker, public_origin, host_id, execute_host):
         return device["id"]
 
     def secure_cookie(request):
-        return request.url.scheme == "https" or public_origin.startswith("https://")
+        return (request.url.scheme == "https" or
+                (public_origin.startswith("https://") and request.url.netloc == urlsplit(public_origin).netloc))
 
     @api.get("/api/portal/session")
     def get_session(request: Request):
@@ -42,7 +47,9 @@ def router(registry, broker, public_origin, host_id, execute_host):
     def pair(payload: PairInput, request: Request):
         if registry.browser(request):
             raise HTTPException(409, "此浏览器已配对，请先解除当前配对")
-        token, device_id = registry.claim(payload.code)
+        if payload.role is None:
+            raise HTTPException(409, "页面已更新，请刷新页面并选择当前电脑的身份后再配对")
+        token, device_id = registry.claim(payload.code, payload.role, host_id)
         device = registry.store.get("portal-device", device_id)["info"]
         response = JSONResponse(session(device))
         response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
@@ -91,6 +98,9 @@ def router(registry, broker, public_origin, host_id, execute_host):
         if role not in (None, "A", "B") or len(directory) > 4096:
             raise HTTPException(400, "本机操作参数无效")
         body = None if method == "GET" else await read_json(request, MAX_REQUEST)
+        if path == "/api/center/settings" and isinstance(body, dict):
+            if body.get("role") != device_role(device, host_id):
+                raise HTTPException(409, "角色由配对设备决定。中转服务器与每台开发电脑分别保存本机设置。")
         command = Command(method=method, path=path, role=role, directory=directory, body=body)
         if device == host_id:
             response = Reply.model_validate(await execute_host(command))

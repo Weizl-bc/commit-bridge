@@ -41,7 +41,9 @@ class Workspace:
     def device(self):
         return inspection.device(self)
 
-    def attach_portal(self, mailbox):
+    def attach_portal(self, mailbox, role):
+        if self.role != role:
+            self.store.configure(role, self.store.role_profiles()[role]["share"])
         self.catalog.migrate_portal_bindings()
         self.portal_channel = mailbox
 

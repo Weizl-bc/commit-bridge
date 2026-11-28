@@ -255,10 +255,7 @@ export default function App({
           {sessionError && <Alert className="red">{sessionError}</Alert>}
           {state.relayCount !== undefined && state.relayCount !== 1 && (
             <Alert>
-              {state.relayCount === 0
-                ? "当前没有电脑设为中转端。"
-                : "目前有多台电脑设为中转端。"}{" "}
-              发起新任务前，请保留一台中转端。
+              正在等待中转电脑的设备信息，请确认中转服务已启动。连接恢复后可发起新任务。
             </Alert>
           )}
           {state.channelError && route.page !== "settings" && (

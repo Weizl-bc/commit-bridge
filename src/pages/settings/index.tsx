@@ -54,7 +54,11 @@ export default function SettingsPage() {
       <div className="page-head">
         <div>
           <h1>本机设置</h1>
-          <p>配置 {state.device.name} 的服务角色与自动交接通道。</p>
+          <p>
+            {hosted
+              ? `当前浏览器已绑定「${state.device.name}」，设备编号 ${state.device.id.slice(0, 8)}。`
+              : `配置 ${state.device.name} 的服务角色与自动交接通道。`}
+          </p>
         </div>
       </div>
       {state.legacy && (
@@ -82,7 +86,7 @@ export default function SettingsPage() {
                 <h2>当前电脑与连接</h2>
                 <p>
                   {hosted
-                    ? "此处配置与本浏览器配对的电脑。"
+                    ? "保存只更新这台电脑。其他电脑使用各自的配对码和仓库目录。"
                     : "修改只作用于这台服务电脑，远程打开页面也一样。"}
                 </p>
               </div>
@@ -102,24 +106,31 @@ export default function SettingsPage() {
                         changed("deviceName", event.target.value)
                       }
                     />
-                    <Field>
-                      <span>本机服务角色</span>
-                      <Select
-                        value={draft.role}
-                        onChange={(event) =>
-                          changeRole(event.target.value as Role)
-                        }
-                      >
-                        <option value="B">开发端</option>
-                        <option value="A">中转端</option>
-                      </Select>
-                    </Field>
+                    {hosted ? (
+                      <TextField
+                        label="已绑定的设备身份"
+                        value={roleName(state.settings.role)}
+                        readOnly
+                      />
+                    ) : (
+                      <Field>
+                        <span>本机服务角色</span>
+                        <Select
+                          value={draft.role}
+                          onChange={(event) =>
+                            changeRole(event.target.value as Role)
+                          }
+                        >
+                          <option value="B">开发端</option>
+                          <option value="A">中转端</option>
+                        </Select>
+                      </Field>
+                    )}
                   </div>
                   {draft.role !== state.settings.role && (
                     <Alert>
-                      {hosted
-                        ? `将 ${state.device.name} 设为${roleName(draft.role)}，继续使用这台电脑已绑定的仓库。`
-                        : `保存后，这台电脑将运行${roleName(draft.role)}服务，加载该角色保存的连接设置和仓库路径。`}
+                      保存后，这台电脑将运行{roleName(draft.role)}
+                      服务，加载该角色保存的连接设置和仓库路径。
                     </Alert>
                   )}
                   {hosted ? (

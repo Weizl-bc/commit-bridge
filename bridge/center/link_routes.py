@@ -12,13 +12,13 @@ from .mailbox import Mailbox
 from ..packages import LIMIT, archive, extract, identifier
 
 
-def router(root, prefix="/api/link", authenticate=None, mailbox_root=None):
+def router(root, prefix="/api/link", authenticate=None, mailbox=None):
     def local_request():
         return None
 
     authenticate = authenticate or local_request
     api = APIRouter(prefix=prefix, dependencies=[Depends(authenticate)])
-    mailbox = Mailbox(mailbox_root or root / "center-mailbox")
+    mailbox = mailbox or Mailbox(root / "center-mailbox")
 
     @api.get("/records/{group}")
     def records(group: str):

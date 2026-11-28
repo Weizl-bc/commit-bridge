@@ -12,6 +12,7 @@ def connection(store, url, existing_only=False):
     if saved:
         if url and server_url(url) != saved["url"]:
             raise ValueError("这份本机数据已连接另一台服务器，请为新服务器指定独立的 BRIDGE_DATA")
+        server_url(saved["url"])
         return saved
     if existing_only:
         raise ValueError("请先在这台电脑启动本机服务并完成设备注册")

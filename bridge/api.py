@@ -20,6 +20,7 @@ from .device import describe
 from .center.workspace import Workspace
 from .center.routes import router as center_router
 from .center.link_routes import router as link_router
+from .portal.security import loopback_request
 
 
 def create_app(root=None, background=True):
@@ -65,12 +66,18 @@ def create_app(root=None, background=True):
                 return JSONResponse({"detail": "服务连接认证失败"}, status_code=403)
             return await call_next(request)
         authority = request.headers.get("host", "")
-        host = authority.split(":")[0]
+        host = request.url.hostname
         origin = request.headers.get("origin")
-        allowed = {"127.0.0.1", "localhost", "testserver"}
+        allowed = {"127.0.0.1", "::1", "localhost", "testserver"}
         trusted = host in allowed or bool(public_host and authority == public_host)
         if not trusted or origin and origin not in {f"http://{authority}", f"https://{authority}"}:
             return JSONResponse({"detail": "仅允许已配置地址的同源访问"}, status_code=403)
+        if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+            if not loopback_request(request):
+                if request.url.path == "/api/portal/session" and request.method == "GET":
+                    return JSONResponse({"mode": "local-only", "device": None, "online": False},
+                                        headers={"Cache-Control": "no-store"})
+                return JSONResponse({"detail": "单机管理仅限本机。请用中转电脑的共享页面配对。"}, status_code=403)
         return await call_next(request)
 
     @app.exception_handler(ValueError)
@@ -79,7 +86,8 @@ def create_app(root=None, background=True):
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "pid": os.getpid(), "scheduler": bool(scheduler.thread and scheduler.thread.is_alive()), "error": scheduler.error}
+        return {"ok": True, "pid": os.getpid(), "mode": "local",
+                "scheduler": bool(scheduler.thread and scheduler.thread.is_alive()), "error": scheduler.error}
 
     @app.get("/api/portal/session")
     def local_session():

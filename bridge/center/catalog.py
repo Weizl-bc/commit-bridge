@@ -141,6 +141,6 @@ class Catalog:
                         "revision": [1, self.center.device()["id"]], "updated": time.time()})
                 binding = {"path": repo["path"]}
                 self.store.put("center-binding:" + role, key, binding)
-                if self.center.portal_channel and not self.binding(key):
+                if self.center.portal_channel and role == self.center.role and not self.binding(key):
                     self.store.put(self.binding_kind(), key, binding)
                 self.store.put("center-migrated", role + ":" + repo["key"], True)

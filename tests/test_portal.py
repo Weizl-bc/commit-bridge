@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import httpx
 from bridge.portal.agent import run_agent
 from bridge.portal.app import create_portal
+from bridge.portal.mailbox import PortalMailbox
 from bridge.portal.registry import COOKIE, issue_pair_code
 from bridge.store import Store
 from test_center_api import http_server
@@ -51,9 +52,11 @@ def agent(root, url, key):
         assert not errors and not thread.is_alive(), errors
 
 
-def pair_browser(browser, store, device):
+def pair_browser(browser, store, device, role):
     code = issue_pair_code(store, device)
-    response = browser.post("/api/portal/pair", json={"code": code})
+    wrong_role = "B" if role == "A" else "A"
+    assert browser.post("/api/portal/pair", json={"code": code, "role": wrong_role}).status_code == 400
+    response = browser.post("/api/portal/pair", json={"code": code, "role": role})
     assert response.status_code == 200, response.text
     assert "HttpOnly" in response.headers["set-cookie"]
     browser.headers["X-Bridge-Expected-Device"] = device
@@ -64,6 +67,9 @@ def pair_browser(browser, store, device):
 def test_shared_page_changes_only_the_paired_computer(pair):
     relay, developer, relay_repo, dev_repo, _ = pair
     key = secrets.token_urlsafe(32)
+    # Reproduce a previous shared browser switching the deployment to developer.
+    relay.store.configure("B", "")
+    developer.store.configure("A", "")
     app = create_portal(relay.root, key, public_origin="")
     with http_server(app) as url, agent(developer.root, url, key) as device:
         with httpx.Client(base_url=url, timeout=25) as host, httpx.Client(base_url=url, timeout=25) as dev:
@@ -72,10 +78,10 @@ def test_shared_page_changes_only_the_paired_computer(pair):
             assert host.get("/api/portal/link/records/devices").status_code == 401
             assert host.get("/api/portal/session").json()["device"] is None
             host_device = app.state.workspace.device()["id"]
-            pair_browser(host, relay.store, host_device)
-            code = pair_browser(dev, relay.store, device)
+            pair_browser(host, relay.store, host_device, "A")
+            code = pair_browser(dev, relay.store, device, "B")
             with httpx.Client(base_url=url, timeout=5) as other:
-                assert other.post("/api/portal/pair", json={"code": code}).status_code == 400
+                assert other.post("/api/portal/pair", json={"code": code, "role": "B"}).status_code == 400
 
             def ready(browser, role):
                 state = browser.get("/api/center/state").json()
@@ -86,14 +92,29 @@ def test_shared_page_changes_only_the_paired_computer(pair):
             before = wait_for(lambda: ready(dev, "B"))
             assert before["device"]["id"] == device
             assert before["projects"][0]["bindings"]["B"]["path"] == str(dev_repo.resolve())
-            assert wait_for(lambda: ready(host, "A"))["device"]["id"] == host_device
-            data = {"role": "B", "deviceName": "Relay switched", "mode": "portal"}
-            assert host.put("/api/center/settings", json=data).status_code == 200
-            after = wait_for(lambda: ready(host, "B"))
-            assert after["projects"][0]["bindings"]["B"]["path"] == str(relay_repo.resolve())
-            assert wait_for(lambda: ready(dev, "B"))["projects"][0]["bindings"]["B"]["path"] == str(dev_repo.resolve())
+            relay_before = wait_for(lambda: ready(host, "A"))
+            assert relay_before["device"]["id"] == host_device
+            data = {"role": "B", "deviceName": "New developer name", "mode": "portal"}
+            assert host.put("/api/center/settings", json=data).status_code == 409
+            assert dev.put("/api/center/settings", json={**data, "role": "A"}).status_code == 409
+            assert dev.put("/api/center/settings", json=data).status_code == 200
+            assert ready(dev, "B")["device"]["name"] == "New developer name"
+            assert ready(dev, "B")["projects"][0]["bindings"]["B"]["path"] == str(dev_repo.resolve())
+            after = ready(host, "A")
+            assert after["device"] == relay_before["device"]
+            assert after["projects"][0]["bindings"]["A"]["path"] == str(relay_repo.resolve())
             cookie = dev.cookies.get(COOKIE)
             headers = {"X-Bridge-Expected-Device": host_device}
             assert dev.put("/api/center/settings", headers=headers, json=data).status_code == 409
             assert dev.delete("/api/portal/session").status_code == 200
             assert dev.get("/api/center/state", headers={"Cookie": f"{COOKIE}={cookie}"}).status_code == 401
+            assert ready(host, "A")["device"]["id"] == host_device
+
+
+def test_old_device_heartbeat_cannot_replace_the_relay(tmp_path):
+    from bridge.center.mailbox import Mailbox
+    host, dev = secrets.token_hex(16), secrets.token_hex(16)
+    Mailbox(tmp_path).put_record("devices", dev, {"id": dev, "role": "A"})
+    mailbox = PortalMailbox(tmp_path, host)
+    mailbox.put_record("devices", host, {"id": host, "role": "A"})
+    assert mailbox.records("devices") == [{"id": host, "role": "A"}]

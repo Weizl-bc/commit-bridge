@@ -57,7 +57,7 @@ def main():
                 result = json.load(response)
                 if result["ok"] and result["scheduler"]:
                     pidfile.write_text(str(result["pid"]))
-                    print("Healthy", url)
+                    print("Healthy", url, "mode=" + result.get("mode", "unknown"))
                     return
         except OSError:
             time.sleep(.3)

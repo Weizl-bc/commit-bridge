@@ -32,9 +32,9 @@ async def run_agent(root, url=None, enrollment_key=None, announce_code=True):
         credentials = connection(center.store, url)
         async with client(credentials, device["id"]) as remote:
             if not credentials["registered"] or enrollment_key:
-                key = enrollment_key or getpass("服务器加入密钥：")
+                key = enrollment_key or getpass("开发端邀请码或服务器加入密钥：")
                 await enroll(remote, center.store, credentials, device, key)
-            center.attach_portal(HttpMailbox(credentials["url"], credentials["token"], center.root, device=device["id"]))
+            center.attach_portal(HttpMailbox(credentials["url"], credentials["token"], center.root, device=device["id"]), "B")
             center.start()
             app.state.scheduler.start()
             if announce_code:

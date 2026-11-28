@@ -41,6 +41,8 @@ def save(center, payload):
     if not payload["deviceName"].strip():
         raise ValueError("请填写当前电脑名称")
     if center.portal_channel:
+        if role != center.role:
+            raise ValueError("角色由配对设备决定，请在对应电脑上操作")
         center.store.configure(role, center.store.role_profiles()[role]["share"])
         center.store.put("center-private", "device-name", payload["deviceName"].strip())
         refresh(center)
