@@ -18,6 +18,7 @@ export interface Item {
   status: string;
   error: string;
   fetched?: number;
+  file?: string;
 }
 export interface Task {
   id: string;
@@ -28,6 +29,10 @@ export interface Task {
   log: { time: number; text: string }[];
 }
 export interface State {
+  configRevision: number;
+  device: { id: string; name: string; system: string };
+  profiles: Record<"A" | "B", { share: string }>;
+  legacy: { repos: Repo[]; taskCount: number; share: string } | null;
   settings: { role: "A" | "B"; share: string };
   repos: Repo[];
   tasks: Task[];
@@ -39,4 +44,5 @@ export interface State {
     items: { key: string; ok: boolean; error: string }[];
   };
   error: string;
+  workerRunning: boolean;
 }

@@ -3,11 +3,14 @@ import type { HTMLAttributes } from "react";
 
 const statuses: Record<string, [string, string]> = {
   waiting: ["等待中转端接收", "amber"],
+  queued: ["等待本机处理", "amber"],
   running: ["处理中", "blue"],
   pushed: ["已推送", "green"],
   contained: ["目标分支已包含", "green"],
   verify: ["待核验", "amber"],
   received: ["已回传，待开发端应用", "blue"],
+  prepared: ["更新包已生成", "blue"],
+  exported: ["提交包已生成，待交接", "amber"],
   updated: ["已更新", "green"],
   already: ["已是本次获取的版本", "green"],
   ahead: ["本地领先", "green"],

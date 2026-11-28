@@ -1,0 +1,15 @@
+.legacy-profile {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  details {
+    color: var(--muted);
+  }
+  summary {
+    cursor: pointer;
+  }
+  ul {
+    margin: 10px 0;
+    padding-left: 20px;
+  }
+}

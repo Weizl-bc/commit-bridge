@@ -17,10 +17,12 @@ interface Listing {
 
 export default function DirectoryPicker({
   initial,
+  computer,
   onChoose,
   close,
 }: {
   initial: string;
+  computer?: string;
   onChoose: (path: string) => void;
   close: () => void;
 }) {
@@ -58,6 +60,7 @@ export default function DirectoryPicker({
     <Modal title="选择目录" close={close}>
       <ModalBody>
         <div className="directory-chooser">
+          {computer && <p className="muted">正在浏览 {computer} 上的文件夹</p>}
           <div className="directory-address">
             <TextField
               label="目录地址"

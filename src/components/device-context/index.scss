@@ -1,0 +1,35 @@
+.device-context {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  > svg {
+    color: var(--blue);
+    margin-top: 2px;
+    flex: none;
+  }
+}
+.device-context-copy {
+  min-width: 0;
+  > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  strong {
+    overflow-wrap: anywhere;
+  }
+  span,
+  p {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  p {
+    margin-top: 6px;
+  }
+}

@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 class SettingsInput(BaseModel):
     role: str
-    share: str = ""
+    share: str | None = None
 
 
 class RepoInput(BaseModel):

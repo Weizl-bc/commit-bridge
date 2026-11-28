@@ -2,13 +2,16 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  role?: "A" | "B",
 ): Promise<T> {
   const response = await fetch("/api" + path, {
     method,
-    headers:
-      body instanceof FormData
-        ? undefined
-        : { "Content-Type": "application/json" },
+    headers: {
+      ...(body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...(role ? { "X-Bridge-Role": role } : {}),
+    },
     body:
       body === undefined
         ? undefined

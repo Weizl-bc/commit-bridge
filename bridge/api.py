@@ -4,6 +4,7 @@ import os
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,12 +16,15 @@ from .service import Service
 from .instance import InstanceLock
 from .schemas import SettingsInput, RepoInput, TaskInput, RetryInput, ShareInput
 from .directories import browse_directory
+from .device import describe
 
 
 def create_app(root=None, background=True):
     service = Service(root or os.getenv("BRIDGE_DATA", str(Path.home() / ".commit-bridge")))
     scheduler = Scheduler(service)
     instance = InstanceLock(service.root)
+    public_origin = os.getenv("BRIDGE_PUBLIC_ORIGIN", "").rstrip("/")
+    public_host = urlsplit(public_origin).netloc if public_origin else ""
 
     @asynccontextmanager
     async def lifespan(app):
@@ -37,13 +41,20 @@ def create_app(root=None, background=True):
     app.state.service = service
     app.state.scheduler = scheduler
 
+    def ensure_role(request):
+        expected = request.headers.get("X-Bridge-Role") or request.query_params.get("role")
+        if expected and expected != service.store.settings()["role"]:
+            raise ValueError("此电脑的服务角色已变更，请刷新页面后再操作")
+
     @app.middleware("http")
     async def local_only(request: Request, call_next):
-        host = request.headers.get("host", "").split(":")[0]
+        authority = request.headers.get("host", "")
+        host = authority.split(":")[0]
         origin = request.headers.get("origin")
         allowed = {"127.0.0.1", "localhost", "testserver"}
-        if host not in allowed or origin and origin not in {f"http://{request.headers.get('host')}", f"https://{request.headers.get('host')}"}:
-            return JSONResponse({"detail": "仅允许本机同源访问"}, status_code=403)
+        trusted = host in allowed or bool(public_host and authority == public_host)
+        if not trusted or origin and origin not in {f"http://{authority}", f"https://{authority}"}:
+            return JSONResponse({"detail": "仅允许已配置地址的同源访问"}, status_code=403)
         return await call_next(request)
 
     @app.exception_handler(ValueError)
@@ -64,21 +75,25 @@ def create_app(root=None, background=True):
                 heartbeat = json.loads((share / "status" / "a.json").read_text())["time"] if share else None
             except (OSError, ValueError, KeyError):
                 pass
-            return {"settings": settings, "repos": [inspect(repo) for repo in service.store.all("repo")],
+            return {"settings": settings, "configRevision": service.store.get("settings", "profile-revision", 0),
+                    "device": describe(service.store), "profiles": service.store.role_profiles(),
+                    "legacy": service.store.legacy(), "repos": [inspect(repo) for repo in service.store.all("repo")],
                     "tasks": service.store.all("task"), "heartbeat": heartbeat,
                     "shareAvailable": bool(share and share.is_dir() and os.access(share, os.R_OK | os.W_OK)),
+                    "workerRunning": bool(scheduler.thread and scheduler.thread.is_alive()),
                     "connection": service.store.get("connection", "gitlab"), "error": scheduler.error}
 
     @app.post("/api/check-gitlab")
-    def check_gitlab():
+    def check_gitlab(request: Request):
         import time
-        if service.store.settings()["role"] != "A":
-            raise ValueError("请在中转端 检查 GitLab 连接")
-        repos = service.store.all("repo")
-        if not repos:
-            raise ValueError("请先添加仓库")
         results = []
         with scheduler.lock:
+            ensure_role(request)
+            if service.store.settings()["role"] != "A":
+                raise ValueError("请在中转端检查 GitLab 连接")
+            repos = service.store.all("repo")
+            if not repos:
+                raise ValueError("请先添加仓库")
             for repo in repos:
                 try:
                     Git(repo["path"]).run("ls-remote", "--heads", "origin")
@@ -90,18 +105,24 @@ def create_app(root=None, background=True):
         return status
 
     @app.put("/api/settings")
-    def settings(payload: SettingsInput):
+    def settings(payload: SettingsInput, request: Request):
         body = payload.model_dump()
         if body.get("role") not in ("A", "B"):
             raise ValueError("请选择开发端或中转端")
-        share = body.get("share", "").strip()
-        if share and not Path(share).is_absolute():
-            raise ValueError("共享目录必须是绝对路径")
         with scheduler.lock:
-            previous = service.store.settings()
-            if previous["role"] != body["role"] and service.store.all("task"):
-                raise ValueError("已有任务的实例不能切换角色，请用独立数据目录运行另一角色")
-            service.store.put("settings", "local", {"role": body["role"], "share": share})
+            ensure_role(request)
+            share = service.store.role_profiles()[body["role"]]["share"] if body["share"] is None else body["share"].strip()
+            if share and not Path(share).is_absolute():
+                raise ValueError("共享目录必须是绝对路径")
+            service.store.configure(body["role"], share)
+            scheduler.error = ""
+        return {"ok": True}
+
+    @app.post("/api/migrate-profile")
+    def migrate(payload: SettingsInput, request: Request):
+        with scheduler.lock:
+            ensure_role(request)
+            service.store.assign_legacy(payload.role)
         return {"ok": True}
 
     @app.post("/api/check-share")
@@ -119,9 +140,10 @@ def create_app(root=None, background=True):
         return {"ok": True}
 
     @app.post("/api/repos")
-    def repo(payload: RepoInput):
+    def repo(payload: RepoInput, request: Request):
         body = payload.model_dump()
         with scheduler.lock:
+            ensure_role(request)
             return register(service.store, body, body.get("oldKey"))
 
     @app.get("/api/directories")
@@ -129,37 +151,43 @@ def create_app(root=None, background=True):
         return browse_directory(path)
 
     @app.delete("/api/repos")
-    def remove(key: str):
+    def remove(key: str, request: Request):
         with scheduler.lock:
+            ensure_role(request)
             service.store.delete("repo", key)
         return {"ok": True}
 
     @app.post("/api/tasks")
-    def task(payload: TaskInput):
+    def task(payload: TaskInput, request: Request):
         body = payload.model_dump()
         with scheduler.lock:
+            ensure_role(request)
             return service.create(body["type"], body["items"], body.get("manual", False))
 
     @app.post("/api/tasks/{task_id}/retry")
-    def retry(task_id: str, payload: RetryInput):
+    def retry(task_id: str, payload: RetryInput, request: Request):
         body = payload.model_dump()
         with scheduler.lock:
+            ensure_role(request)
             return service.retry(task_id, body["key"], body.get("target"))
 
     @app.get("/api/tasks/{task_id}/diff")
-    def diff(task_id: str, key: str):
+    def diff(task_id: str, key: str, request: Request):
         with scheduler.lock:
+            ensure_role(request)
             return service.diff(task_id, key)
 
     @app.get("/api/tasks/{task_id}/download")
-    def download(task_id: str):
+    def download(task_id: str, request: Request):
         with scheduler.lock:
+            ensure_role(request)
             path = service.zip(task_id)
             return FileResponse(path, filename=f"commit-bridge-{task_id}.zip")
 
     @app.post("/api/import")
-    def import_package(confirm: bool = False, file: UploadFile = File(...)):
+    def import_package(request: Request, confirm: bool = False, file: UploadFile = File(...)):
         with scheduler.lock, tempfile.TemporaryFile() as stream:
+            ensure_role(request)
             size = 0
             while chunk := file.file.read(1024 * 1024):
                 size += len(chunk)

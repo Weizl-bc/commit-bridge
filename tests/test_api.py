@@ -48,3 +48,13 @@ def test_repo_crud_and_connection(pair, tmp_path):
         assert not client.get("/api/state").json()["repos"]
         assert client.post("/api/repos", json={}).status_code == 422
         assert client.post("/api/import", files={"file": ("bad.zip", b"bad")}).status_code == 400
+
+
+def test_explicit_public_origin(monkeypatch, tmp_path):
+    monkeypatch.setenv("BRIDGE_PUBLIC_ORIGIN", "http://public.example.com:8412")
+    with TestClient(create_app(tmp_path, background=False)) as client:
+        headers = {"Host": "public.example.com:8412", "Origin": "http://public.example.com:8412"}
+        assert client.get("/api/health", headers=headers).status_code == 200
+        assert client.get("/api/state", headers={**headers, "Origin": "https://other.example.com"}).status_code == 403
+        assert client.get("/api/health", headers={"Host": "public.example.com:9999"}).status_code == 403
+        assert client.get("/api/health").status_code == 200

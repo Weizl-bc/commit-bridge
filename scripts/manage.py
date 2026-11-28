@@ -43,6 +43,9 @@ def main():
         pass
     log = (RUNTIME / "service.log").open("a", encoding="utf-8")
     env = {**os.environ, "BRIDGE_DATA": os.getenv("BRIDGE_DATA", str(RUNTIME))}
+    public_origin_file = RUNTIME / "public-origin.txt"
+    if "BRIDGE_PUBLIC_ORIGIN" not in env and public_origin_file.is_file():
+        env["BRIDGE_PUBLIC_ORIGIN"] = public_origin_file.read_text(encoding="utf-8").strip()
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     process = subprocess.Popen([sys.executable, "-m", "bridge"], cwd=ROOT, stdout=log, stderr=log, env=env, **options)
     pidfile.write_text(str(process.pid))

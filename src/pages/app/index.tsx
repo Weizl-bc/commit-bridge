@@ -6,6 +6,9 @@ import Table from "../../components/table";
 import Badge from "../../components/badge";
 import { Alert, EmptyState, FormMessage } from "../../components/feedback";
 import DirectoryField from "../../components/directory-field";
+import DeviceContext from "../../components/device-context";
+import MachineSettings from "../../components/machine-settings";
+import LegacyProfile from "../../components/legacy-profile";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   IconGitBranch,
@@ -17,7 +20,8 @@ import {
   IconDownload,
   IconPlus,
 } from "@tabler/icons-react";
-import { api } from "../../api";
+import { api as requestApi } from "../../api";
+import { canRetry, taskStatus, taskTitle } from "../../task-presentation";
 import type { State, Task, Item, Repo } from "../../types";
 import Modal, { ModalBody, ModalFooter } from "../../components/modal";
 const format = (time?: number | null) =>
@@ -36,6 +40,16 @@ type Dialog = {
 } | null;
 export default function App() {
   const [state, setState] = useState<State>();
+  function api<T>(path: string, method = "GET", body?: unknown) {
+    return requestApi<T>(path, method, body, state?.settings.role);
+  }
+  function acceptState(result: State) {
+    setState((previous) =>
+      !previous || result.configRevision >= previous.configRevision
+        ? result
+        : previous,
+    );
+  }
   const [page, setPage] = useState("sync");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -58,13 +72,13 @@ export default function App() {
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<Task>();
   const [diff, setDiff] = useState("");
-  const refresh = async () => setState(await api<State>("/state"));
+  const refresh = async () => acceptState(await api<State>("/state"));
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
         const result = await api<State>("/state");
-        if (alive) setState(result);
+        if (alive) acceptState(result);
       } catch (e) {
         if (alive) setError(String(e));
       }
@@ -81,6 +95,17 @@ export default function App() {
     const timer = setTimeout(() => setNotice(""), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    setSelected([]);
+    setChoices({});
+    setActiveId("");
+    setDialog(null);
+    setPreview(undefined);
+    setFile(undefined);
+    setDiff("");
+    setSearch("");
+    setFilter("");
+  }, [state?.settings.role]);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -109,6 +134,18 @@ export default function App() {
     );
   const a = state.settings.role === "A";
   const roleLabel = a ? "中转端" : "开发端";
+  const pageDescription = {
+    settings: `正在编辑 ${state.device.name} 的${roleLabel}配置，仓库路径位于这台电脑。`,
+    sync: a
+      ? "从共享目录接收开发端请求，获取或推送 GitLab 代码并回传结果。"
+      : "选择本机仓库，上传已提交版本或接收中转端提供的更新。",
+    history: a
+      ? "查看本中转端接收的任务、GitLab 处理结果与回传记录。"
+      : "查看本开发端发起的任务和代码实际应用结果。",
+    manual: a
+      ? "导入开发端提交包并推送 GitLab，或生成更新包交给开发端。"
+      : "导出本机提交包交给中转端，或导入中转端生成的更新包。",
+  }[page];
   const active = state.tasks.find((task) => task.id === activeId);
   const choice = (repo: Repo) =>
     choices[repo.key] || {
@@ -131,7 +168,10 @@ export default function App() {
           })),
       });
       setActiveId(task.id);
-      if (manual) window.location.assign(`/api/tasks/${task.id}/download`);
+      if (manual)
+        window.location.assign(
+          `/api/tasks/${task.id}/download?role=${state.settings.role}`,
+        );
       else setPage("sync");
     });
   const retry = (task: Task, item: Item, target?: string) =>
@@ -154,17 +194,27 @@ export default function App() {
             </small>
           </div>
           <div>
-            <Badge status={item.status} />
+            <Badge status={taskStatus(task, item.status, a)} />
             {item.fetched && (
               <p className="cell-meta">中转端获取时间 {format(item.fetched)}</p>
             )}
             {item.error && <p className="cell-meta warn">{item.error}</p>}
+            {!a &&
+              task.type === "upload" &&
+              ["failed", "verify"].includes(item.status) && (
+                <p className="cell-meta">
+                  请在中转端重试推送或核验，处理结果会回传到此处。
+                </p>
+              )}
+            {!a &&
+              task.type === "update" &&
+              item.status === "failed" &&
+              !item.file && (
+                <p className="cell-meta">请在中转端重试获取更新包。</p>
+              )}
           </div>
           <div className="actions">
-            {(["pending", "conflict", "failed", "verify"].includes(
-              item.status,
-            ) ||
-              (a && task.type === "upload")) && (
+            {canRetry(task, item, a) && (
               <Button
                 disabled={busy}
                 onClick={() => void retry(task, item)}
@@ -174,7 +224,9 @@ export default function App() {
                   ? "应用已接收的更新"
                   : item.status === "verify"
                     ? "重新核验"
-                    : "重试此仓库"}
+                    : item.status === "conflict"
+                      ? "重新检查合并结果"
+                      : "重试此仓库"}
               </Button>
             )}
             {a && task.type === "upload" && item.status === "failed" && (
@@ -185,7 +237,7 @@ export default function App() {
                 改推新分支
               </Button>
             )}
-            {task.type === "update" && !a && item.sha && (
+            {task.type === "update" && !a && item.sha && item.file && (
               <Button
                 onClick={() =>
                   void run(async () => {
@@ -231,7 +283,7 @@ export default function App() {
           <tr role="row">
             <th role="columnheader">任务</th>
             <th role="columnheader">仓库</th>
-            <th role="columnheader">状态</th>
+            <th role="columnheader">{a ? "GitLab 处理状态" : "开发端结果"}</th>
             <th role="columnheader">创建时间</th>
             <th role="columnheader">操作</th>
           </tr>
@@ -240,7 +292,7 @@ export default function App() {
           {tasks.map((task) => (
             <tr role="row" key={task.id}>
               <td role="cell">
-                <b>{task.type === "upload" ? "上传提交" : "更新代码"}</b>
+                <b>{taskTitle(task, a)}</b>
                 <small className="cell-meta mono">
                   {task.id.slice(0, 10)} ·{" "}
                   {task.manual ? "手动交接" : "共享目录"}
@@ -252,7 +304,7 @@ export default function App() {
               <td role="cell">
                 {Array.from(new Set(task.items.map((item) => item.status))).map(
                   (status) => (
-                    <Badge key={status} status={status} />
+                    <Badge key={status} status={taskStatus(task, status, a)} />
                   ),
                 )}
               </td>
@@ -275,7 +327,7 @@ export default function App() {
   const repoList = (
     <Panel>
       <PanelHeader>
-        <h2>仓库列表</h2>
+        <h2>{a ? "为开发端生成更新包" : "开发端仓库"}</h2>
         <Button onClick={() => setPage("settings")} size="small">
           管理仓库
         </Button>
@@ -302,8 +354,14 @@ export default function App() {
                 />
               </th>
               <th role="columnheader">仓库</th>
-              <th role="columnheader">当前分支</th>
-              <th role="columnheader">更新分支</th>
+              {!a && <th role="columnheader">当前分支</th>}
+              <th role="columnheader">
+                {a
+                  ? "获取的 GitLab 分支"
+                  : page === "manual"
+                    ? "上传至 GitLab 分支"
+                    : "更新分支"}
+              </th>
               <th role="columnheader">操作</th>
             </tr>
           </thead>
@@ -331,23 +389,31 @@ export default function App() {
                     <small className="cell-meta warn">{repo.error}</small>
                   )}
                 </td>
+                {!a && (
+                  <td role="cell">
+                    <span className="branch">
+                      {repo.current || "分离 HEAD"}
+                    </span>
+                    {!!repo.dirty && (
+                      <small className="cell-meta warn">
+                        {repo.dirty} 个文件待提交，仅上传已提交内容
+                      </small>
+                    )}
+                  </td>
+                )}
                 <td role="cell">
-                  <span className="branch">{repo.current || "分离 HEAD"}</span>
-                  {!!repo.dirty && (
-                    <small className="cell-meta warn">
-                      {repo.dirty} 个文件待提交，仅上传已提交内容
-                    </small>
-                  )}
-                </td>
-                <td role="cell">
-                  <span className="branch">{choice(repo).update}</span>
+                  <span className="branch">
+                    {!a && page === "manual"
+                      ? choice(repo).target
+                      : choice(repo).update}
+                  </span>
                 </td>
                 <td role="cell">
                   <Button
                     onClick={() => setDialog({ kind: "branch", repo })}
                     size="small"
                   >
-                    调整分支
+                    {a ? "设置获取分支" : "调整分支"}
                   </Button>
                 </td>
               </tr>
@@ -366,8 +432,9 @@ export default function App() {
               .filter((repo) => selected.includes(repo.key))
               .map((repo) => (
                 <span key={repo.key}>
-                  {repo.alias} {choice(repo).source} → {choice(repo).target} ·
-                  更新 {choice(repo).update}
+                  {a
+                    ? `${repo.alias} · GitLab ${choice(repo).update} → 更新包`
+                    : `${repo.alias} · 上传 ${choice(repo).source} → ${choice(repo).target}${page === "sync" ? " · 更新 " + choice(repo).update : ""}`}
                 </span>
               ))}
           </div>
@@ -416,11 +483,7 @@ export default function App() {
       if (dialog?.kind === "branch" && dialog.repo)
         setChoices((previous) => ({
           ...previous,
-          [dialog.repo!.key]: data as {
-            source: string;
-            target: string;
-            update: string;
-          },
+          [dialog.repo!.key]: { ...choice(dialog.repo!), ...data },
         }));
       if (dialog?.kind === "target")
         await api(`/tasks/${dialog.task!.id}/retry`, "POST", {
@@ -443,6 +506,7 @@ export default function App() {
         name={name}
         defaultValue={value}
         required={required}
+        computer={state.device.name}
       />
     ) : (
       <TextField
@@ -455,8 +519,12 @@ export default function App() {
   const title = dialog
     ? {
         machine: "本机设置",
-        repo: dialog.repo ? "编辑仓库" : "添加仓库",
-        branch: "调整分支",
+        repo: (dialog.repo ? "编辑" : "添加") + roleLabel + "仓库",
+        branch: a
+          ? "设置获取分支"
+          : page === "manual"
+            ? "设置提交包分支"
+            : "调整上传与更新分支",
         detail: "任务详情",
         import: a ? "导入提交包" : "导入更新包",
         target: "改推新分支",
@@ -490,7 +558,11 @@ export default function App() {
           ))}
         </nav>
         <div className="side-foot">
-          <p>{roleLabel} · 本机服务</p>
+          <p>
+            {state.device.name}
+            <br />
+            {roleLabel} · {state.device.system}
+          </p>
         </div>
       </aside>
       <header className="top">
@@ -499,9 +571,12 @@ export default function App() {
             ? "接收工作台"
             : nav.find((item) => item.key === page)?.label}
         </strong>
-        <Badge className="blue">{roleLabel}</Badge>
+        <span className="top-device">
+          {state.device.name} <Badge className="blue">{roleLabel}</Badge>
+        </span>
       </header>
       <main>
+        <DeviceContext device={state.device} role={state.settings.role} />
         <div className="page-head">
           <div>
             <h1>
@@ -509,11 +584,7 @@ export default function App() {
                 ? "接收工作台"
                 : nav.find((item) => item.key === page)?.label}
             </h1>
-            <p>
-              {page === "settings"
-                ? "登记本机路径，通过 GitLab 项目标识匹配仓库。"
-                : "通过共享目录或手动交接，在两台电脑之间同步 Git 提交。"}
-            </p>
+            <p>{pageDescription}</p>
           </div>
         </div>
         {error && !dialog && (
@@ -522,6 +593,14 @@ export default function App() {
           </Alert>
         )}
         {state.error && <Alert>{state.error}</Alert>}
+        {state.legacy && page !== "settings" && (
+          <Alert>
+            有旧配置等待确认角色归属。
+            <Button variant="text" onClick={() => setPage("settings")}>
+              前往设置确认
+            </Button>
+          </Alert>
+        )}
         {page === "sync" && (
           <>
             <div className="status-rail">
@@ -536,16 +615,24 @@ export default function App() {
               </div>
               <div className="signal">
                 <div>
-                  <b>中转端</b>
+                  <b>{a ? "本机自动处理" : "中转端"}</b>
                   <p>
                     <Badge>
-                      {state.heartbeat &&
-                      Date.now() / 1000 - state.heartbeat < 30
-                        ? "在线"
-                        : "等待连接"}
+                      {a
+                        ? state.workerRunning
+                          ? "运行中"
+                          : "已停止"
+                        : state.heartbeat &&
+                            Date.now() / 1000 - state.heartbeat < 30
+                          ? "在线"
+                          : "等待连接"}
                     </Badge>
                   </p>
-                  <small>上次在线 {format(state.heartbeat)}</small>
+                  <small>
+                    {a
+                      ? `${state.device.name} · 自动扫描交接请求`
+                      : "上次在线 " + format(state.heartbeat)}
+                  </small>
                 </div>
               </div>
               <div className="signal">
@@ -587,7 +674,7 @@ export default function App() {
             {active && (
               <Panel className="task-panel">
                 <PanelHeader>
-                  <h2>{active.type === "upload" ? "上传提交" : "更新代码"}</h2>
+                  <h2>{taskTitle(active, a)}</h2>
                   <Button onClick={() => setActiveId("")} size="small">
                     收起
                   </Button>
@@ -597,7 +684,7 @@ export default function App() {
             )}
             <Panel>
               <PanelHeader>
-                <h2>{a ? "最近接收任务" : "最近任务"}</h2>
+                <h2>{a ? "中转端接收与处理记录" : "开发端最近任务"}</h2>
               </PanelHeader>
               {taskTable(state.tasks.slice(0, 8))}
             </Panel>
@@ -621,8 +708,10 @@ export default function App() {
                   onChange={(e) => setFilter(e.target.value)}
                 >
                   <option value="">全部类型</option>
-                  <option value="upload">上传提交</option>
-                  <option value="update">更新代码</option>
+                  <option value="upload">
+                    {a ? "推送开发端提交" : "上传提交"}
+                  </option>
+                  <option value="update">{a ? "获取更新" : "更新代码"}</option>
                 </Select>
               </Field>
             </div>
@@ -642,7 +731,11 @@ export default function App() {
             <Panel className="feature">
               <div>
                 <h2>{a ? "导入提交包" : "导入更新包"}</h2>
-                <p>选择或拖入交接 ZIP，核对清单后确认处理。</p>
+                <p>
+                  {a
+                    ? "接收开发端导出的提交 ZIP，确认后由本机推送 GitLab。"
+                    : "接收中转端生成的更新 ZIP，按本地分支与工作区状态检查和应用。"}
+                </p>
               </div>
               <Button
                 onClick={() => setDialog({ kind: "import" })}
@@ -654,7 +747,7 @@ export default function App() {
             {repoList}
             <Panel>
               <PanelHeader>
-                <h2>手动交接记录</h2>
+                <h2>{roleLabel}手动交接记录</h2>
               </PanelHeader>
               {taskTable(state.tasks.filter((task) => task.manual))}
             </Panel>
@@ -662,9 +755,23 @@ export default function App() {
         )}
         {page === "settings" && (
           <>
+            {state.legacy && (
+              <LegacyProfile
+                legacy={state.legacy}
+                busy={busy}
+                onAssign={(role) =>
+                  void run(async () => {
+                    await api("/migrate-profile", "POST", { role });
+                    setNotice(
+                      "旧配置已归入" + (role === "A" ? "中转端" : "开发端"),
+                    );
+                  })
+                }
+              />
+            )}
             <Panel>
               <PanelHeader>
-                <h2>本机设置</h2>
+                <h2>此电脑的服务设置</h2>
                 <Button
                   onClick={() => setDialog({ kind: "machine" })}
                   size="small"
@@ -674,7 +781,11 @@ export default function App() {
               </PanelHeader>
               <PanelBody>
                 <dl className="details-list">
-                  <dt>本机角色</dt>
+                  <dt>服务所在电脑</dt>
+                  <dd>
+                    {state.device.name} · {state.device.system}
+                  </dd>
+                  <dt>当前服务角色</dt>
                   <dd>{roleLabel}</dd>
                   <dt>共享目录</dt>
                   <dd className="mono">{state.settings.share || "未配置"}</dd>
@@ -683,7 +794,7 @@ export default function App() {
             </Panel>
             <Panel>
               <PanelHeader>
-                <h2>仓库配置</h2>
+                <h2>{roleLabel}仓库配置</h2>
                 <Button
                   onClick={() => setDialog({ kind: "repo" })}
                   variant="primary"
@@ -697,8 +808,12 @@ export default function App() {
                   <thead role="rowgroup">
                     <tr role="row">
                       <th role="columnheader">仓库</th>
-                      <th role="columnheader">本机路径</th>
-                      <th role="columnheader">默认更新分支</th>
+                      <th role="columnheader">
+                        {state.device.name} 上的{roleLabel}路径
+                      </th>
+                      <th role="columnheader">
+                        {a ? "默认获取分支" : "默认更新分支"}
+                      </th>
                       <th role="columnheader">操作</th>
                     </tr>
                   </thead>
@@ -753,18 +868,7 @@ export default function App() {
                 <div className="field-stack">
                   {dialog.kind === "machine" && (
                     <>
-                      <Field>
-                        <span>本机角色</span>
-                        <Select name="role" defaultValue={state.settings.role}>
-                          <option value="B">
-                            开发端（提交代码、应用更新）
-                          </option>
-                          <option value="A">
-                            中转端（连接 GitLab、处理交接）
-                          </option>
-                        </Select>
-                      </Field>
-                      {field("共享目录", "share", state.settings.share, false)}
+                      <MachineSettings state={state} />
                       <Button
                         type="button"
                         disabled={busy}
@@ -792,32 +896,38 @@ export default function App() {
                         dialog.repo?.path || "",
                       )}
                       {field(
-                        "默认更新分支",
+                        a ? "默认获取分支" : "默认更新分支",
                         "update",
                         dialog.repo?.update || "main",
                       )}
                       <small>
-                        保存时检查仓库及 origin 地址，中转端使用本机 Git 凭据。
+                        此路径属于 {state.device.name}（{state.device.system}
+                        ）的{roleLabel}。保存时核对 Git 仓库与 origin 地址。
                       </small>
                     </>
                   )}
                   {dialog.kind === "branch" && dialog.repo && (
                     <>
-                      {field(
-                        "上传源分支",
-                        "source",
-                        choice(dialog.repo).source,
+                      {!a && (
+                        <>
+                          {field(
+                            "上传源分支",
+                            "source",
+                            choice(dialog.repo).source,
+                          )}
+                          {field(
+                            "GitLab 目标分支",
+                            "target",
+                            choice(dialog.repo).target,
+                          )}
+                        </>
                       )}
-                      {field(
-                        "GitLab 目标分支",
-                        "target",
-                        choice(dialog.repo).target,
-                      )}
-                      {field(
-                        "本次更新分支",
-                        "update",
-                        choice(dialog.repo).update,
-                      )}
+                      {(a || page !== "manual") &&
+                        field(
+                          a ? "要获取的 GitLab 分支" : "本次更新分支",
+                          "update",
+                          choice(dialog.repo).update,
+                        )}
                     </>
                   )}
                   {dialog.kind === "target" &&
@@ -843,6 +953,11 @@ export default function App() {
               <ModalBody>
                 {dialog.kind === "detail" && (
                   <>
+                    <p className="muted">
+                      {a
+                        ? "本中转端负责获取、推送和回传，开发端负责应用更新。"
+                        : "这里显示本开发端收到的处理结果及本地应用状态。"}
+                    </p>
                     {rows(
                       state.tasks.find((task) => task.id === dialog.task!.id) ||
                         dialog.task!,
@@ -859,11 +974,19 @@ export default function App() {
                         </li>
                       ))}
                     </ol>
-                    <ButtonLink
-                      href={`/api/tasks/${dialog.task!.id}/download`}
-                    >
-                      下载交接 ZIP
-                    </ButtonLink>
+                    {dialog.task!.items.some((item) => item.file) && (
+                      <ButtonLink
+                        href={`/api/tasks/${dialog.task!.id}/download?role=${state.settings.role}`}
+                      >
+                        {dialog.task!.type === "upload"
+                          ? a
+                            ? "下载原提交包"
+                            : "下载提交包"
+                          : a
+                            ? "下载更新包，交给开发端"
+                            : "下载已接收的更新包"}
+                      </ButtonLink>
+                    )}
                   </>
                 )}
                 {dialog.kind === "diff" && (
@@ -875,12 +998,17 @@ export default function App() {
                 )}
                 {dialog.kind === "remove" && (
                   <p>
-                    确认移除 {dialog.repo?.alias}{" "}
-                    的本机配置？本地仓库文件会保留。
+                    确认移除 {dialog.repo?.alias} 在 {state.device.name} 上的
+                    {roleLabel}配置？本地仓库文件会保留。
                   </p>
                 )}
                 {dialog.kind === "import" && (
                   <>
+                    <p className="muted">
+                      {a
+                        ? "请导入开发端的提交包，本机将向清单指定的 GitLab 分支推送。"
+                        : "请导入中转端的更新包，目标分支已检出、工作区干净且可快进时自动应用，其他情况保留待处理结果。"}
+                    </p>
                     <div
                       className="drop"
                       onDragOver={(e) => e.preventDefault()}
@@ -973,7 +1101,7 @@ export default function App() {
                     }
                     variant="primary"
                   >
-                    确认{a ? "并推送" : "更新"}
+                    {a ? "确认并推送" : "确认接收并检查"}
                   </Button>
                 )}
               </ModalFooter>

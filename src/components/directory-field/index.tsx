@@ -10,11 +10,13 @@ export default function DirectoryField({
   name,
   defaultValue = "",
   required = true,
+  computer,
 }: {
   label: string;
   name: string;
   defaultValue?: string;
   required?: boolean;
+  computer?: string;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -50,11 +52,13 @@ export default function DirectoryField({
         </Button>
       </div>
       <small id={id + "-help"}>
-        浏览本机目录后确认，也可直接填写绝对路径。
+        {computer ? `浏览 ${computer} 的目录后确认` : "浏览本机目录后确认"}
+        ，也可直接填写绝对路径。
       </small>
       {initial !== null && (
         <DirectoryPicker
           initial={initial}
+          computer={computer}
           close={() => setInitial(null)}
           onChoose={(path) => {
             if (input.current) {

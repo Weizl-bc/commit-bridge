@@ -20,7 +20,9 @@ class Service:
 
     def folder(self, task_id, result=False):
         identifier(task_id)
-        return self.root / ("results" if result else "requests") / task_id
+        role = self.store.settings()["role"]
+        base = self.root if self.store.get("legacy-storage", role + ":" + task_id) else self.root / "profiles" / role
+        return base / ("results" if result else "requests") / task_id
 
     def create(self, kind, selections, manual=False):
         role = self.store.settings()["role"]
@@ -116,7 +118,7 @@ class Service:
         if not task:
             raise ValueError("任务不存在")
         folder = self.folder(task_id, self.store.settings()["role"] == "B" and task["type"] == "update")
-        target = self.root / (task_id + ".zip")
+        target = self.root / (self.store.settings()["role"] + "-" + task_id + ".zip")
         archive(folder, target)
         return target
 
